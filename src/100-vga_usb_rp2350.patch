@@ -1,0 +1,42 @@
+--- ./PicoMite.c	2026-04-11 10:12:57.070454397 -0700
++++ ./PicoMite.c	2026-04-11 10:14:57.600460223 -0700
+@@ -5818,7 +5818,11 @@
+         hcd_port_reset(BOARD_TUH_RHPORT);
+         uSec(10000); // wait for any hub to power up
+         hcd_port_reset_end(BOARD_TUH_RHPORT);
+-        tuh_init(BOARD_TUH_RHPORT);
++	const tusb_rhport_init_t rh_init = {   
++		.role = TUSB_ROLE_HOST,
++		.speed = TUH_OPT_HIGH_SPEED ? TUSB_SPEED_HIGH : TUSB_SPEED_FULL,
++	};
++	tuh_rhport_init(BOARD_TUH_RHPORT, &rh_init);
+         USBenabled = true;
+ #else
+     initMouse0(0);
+--- ./CMakeLists.txt	2026-04-11 10:00:52.228340445 -0700
++++ ./CMakeLists.txt	2026-04-11 10:39:47.676611313 -0700
+@@ -1,7 +1,7 @@
+ cmake_minimum_required(VERSION 3.13)
+ # Valid builds are PICO, PICOUSB, VGA, VGAUSB, HDMI(rp2350 only), HDMIUSB(rp2350 only), WEB
+ 
+-#set(COMPILE PICORP2350)
++set(COMPILE VGAUSBRP2350)
+ 
+ if (COMPILE STREQUAL "HDMI" OR COMPILE STREQUAL "WEBRP2350" OR COMPILE STREQUAL "HDMIUSB"  OR COMPILE STREQUAL "VGARP2350"  OR COMPILE STREQUAL "VGAUSBRP2350"  OR COMPILE STREQUAL "PICORP2350"  OR COMPILE STREQUAL "PICOUSBRP2350" )
+ 	set(PICO_PLATFORM rp2350)
+@@ -9,7 +9,7 @@
+ 		set(WEBRP2350_BOARD pico2_w CACHE STRING "Board definition used for WEBRP2350 build")
+ 		set(PICO_BOARD ${WEBRP2350_BOARD})
+ 	else()
+-		set(PICO_BOARD pimoroni_pga2350)
++		set(PICO_BOARD pimoroni_pico_plus2_rp2350)
+ 	endif()
+ else()
+ 	set(PICO_PLATFORM rp2040)
+@@ -297,4 +297,4 @@
+ 	target_link_libraries(PicoMite
+ 	pico_cyw43_arch_lwip_poll
+ 	)
+-endif()
+\ No newline at end of file
++endif()

@@ -9,7 +9,7 @@ all: .stamp_picomite
 
 .PHONY: clean
 clean:
-	-rm -rf $(PICORX_DIR)
+	-rm -rf $(PICOMITE_DIR)
 	-rm .stamp*
 
 #-------------------------------------------------------------------------------
@@ -28,7 +28,7 @@ $(PICOMITE_TGZ):
 .stamp_picomite: $(PICOMITE_TGZ)
 	mkdir -p $(PICOMITE_DIR)
 	tar -C $(PICOMITE_DIR) -zxf $(PICOMITE_TGZ) --strip-components 1
-	#patch -d $(PICORX_DIR) -p1 < 100-pimoroni.patch
+	patch -d $(PICOMITE_DIR) -p1 < 100-vga_usb_rp2350.patch
 	touch $@
 
 #-------------------------------------------------------------------------------
