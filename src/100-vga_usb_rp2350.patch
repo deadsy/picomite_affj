@@ -13,23 +13,14 @@
          USBenabled = true;
  #else
      initMouse0(0);
---- ./CMakeLists.txt	2026-04-11 10:00:52.228340445 -0700
-+++ ./CMakeLists.txt	2026-04-11 10:39:47.676611313 -0700
-@@ -1,7 +1,7 @@
- cmake_minimum_required(VERSION 3.13)
- # Valid builds are PICO, PICOUSB, VGA, VGAUSB, HDMI(rp2350 only), HDMIUSB(rp2350 only), WEB
- 
--#set(COMPILE PICORP2350)
-+set(COMPILE VGAUSBRP2350)
- 
- if (COMPILE STREQUAL "HDMI" OR COMPILE STREQUAL "WEBRP2350" OR COMPILE STREQUAL "HDMIUSB"  OR COMPILE STREQUAL "VGARP2350"  OR COMPILE STREQUAL "VGAUSBRP2350"  OR COMPILE STREQUAL "PICORP2350"  OR COMPILE STREQUAL "PICOUSBRP2350" )
- 	set(PICO_PLATFORM rp2350)
+--- ./CMakeLists.txt	2026-04-11 16:03:55.729245668 -0700
++++ ./CMakeLists.txt	2026-04-11 16:04:39.327132455 -0700
 @@ -9,7 +9,7 @@
  		set(WEBRP2350_BOARD pico2_w CACHE STRING "Board definition used for WEBRP2350 build")
  		set(PICO_BOARD ${WEBRP2350_BOARD})
  	else()
 -		set(PICO_BOARD pimoroni_pga2350)
-+		set(PICO_BOARD pimoroni_pico_plus2_rp2350)
++		set(PICO_BOARD ${RP2350_BOARD})
  	endif()
  else()
  	set(PICO_PLATFORM rp2040)

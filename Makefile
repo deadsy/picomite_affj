@@ -1,5 +1,6 @@
 #------------------------------------------------------------------------------
-# Makefile for PicoMite running on pico/pico2 devices
+# Makefile for PicoMite running on pico2 (rp2350) devices
+# Configured for HDMI and USB.
 
 TOP = $(shell realpath .)
 
@@ -13,20 +14,8 @@ PIOASM = $(EXT)/usr/lib/cmake/pioasm
 
 #------------------------------------------------------------------------------
 
-# pick a board
-#BOARD = pico
-#BOARD = pico2
-BOARD = pimoroni_pico_plus2_rp2350
-
-# pick a compiler
-#COMPILER = pico_riscv_gcc
-#COMPILER = pico_arm_cortex_m0plus_gcc
-COMPILER = pico_arm_cortex_m33_gcc
-
-# pick a platform
-#PLATFORM = rp2040
-#PLATFORM = rp2350-riscv
-PLATFORM = rp2350-arm-s
+# pick a rp2350 board
+BOARD = waveshare_rp2350_zero
 
 BLD_PATH = $(TOP)/build
 SRC_PATH = $(TOP)/src/picomite
@@ -38,9 +27,8 @@ all: .stamp_src
 		-DPICO_TOOLCHAIN_PATH=$(TOOLS_PATH) \
 		-Dpicotool_DIR=$(PICOTOOL) \
 		-Dpioasm_DIR=$(PIOASM) \
-		-DPICO_PLATFORM=$(PLATFORM) \
-		-DPICO_COMPILER=$(COMPILER) \
-		-DPICO_BOARD=$(BOARD)
+		-DCOMPILE=HDMIUSB \
+		-DRP2350_BOARD=$(BOARD)
 	ninja -C $(BLD_PATH)
 
 #------------------------------------------------------------------------------
