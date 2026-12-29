@@ -61,6 +61,13 @@ Toolchain, Pico SDK 2.3.1, picotool and pioasm come from `~/personal/picox/ext` 
   GP34-36.
 - 005: `docs/FruitJam.md` (user-facing description of the variant, its defaults and resources) and build-script
   and README touches.
+- 006: PSRAM default (`OPTION PSRAM PIN GP47`), needed by large framebuffers and RAM image slots.
+- 007: USB across flash writes.
+  - **Problem:** core 0 has interrupts off around every flash erase or program (`disable_interrupts_pico`), so
+    Pico-PIO-USB's software SOF stops. Then the hub suspends after 3 ms and TinyUSB's endpoints die.
+  - **Fix:** core 1 sends a backup SOF from the HDMI line IRQ and its wait loops (`USB_pio_keepalive_poll` →
+    `pio_usb_host_sof_backup`, added by `tinyusb-patches/pio_usb.patch`, with a spinlock against core 0's frames and
+    a 0.9 ms minimum frame spacing).
 
 ## AFFJ hardware facts
 
@@ -87,6 +94,20 @@ $L release $ALLOC
 
 `tests/smoke.py` exits 0 when everything passes, 1 on a failed check, and 2 on a setup error. The first boot after a
 new variant or `FLASH_TARGET_OFFSET` change formats A:, which takes about 7 s.
+
+`tests/run_bas.py --alloc-id $ALLOC --out DIR [--timeout S] [--feed KEYS] [--put local=A:/dest] file.bas ...`
+runs BASIC programs (e.g. upstream's `Testfiles/`):
+- **Load and run:** it loads each with `AUTOSAVE N`, paced and verified against `LIST ALL`, then `RUN`s it and
+  captures the output. `--put` writes support files to the board with a generated BASIC program.
+- **Echo:** AUTOSAVE with echo loses characters on a paste, which is why it uses `AUTOSAVE N`.
+
+Debugging techniques that worked on this rig (no SWD):
+- `PEEK` RAM structures, using addresses from `arm-none-eabi-nm build/PicoMite.elf`. `arm-none-eabi-gdb -batch -ex
+  'ptype/o T'` gives struct offsets; enums are 1 byte.
+- Breadcrumbs in `__uninitialized_ram`, next to `_excep_code`, survive a watchdog reboot but not a RUN-pin reset. Copy
+  them aside at the top of `main()`.
+- The USB gadget's view: on tm6, `sudo busybox devmem 0x1000480808` is dwc2 DSTS. The frame number is in bits
+  21:8, and SUSPSTS is bit 0. The sysfs UDC state does not show suspend.
 
 Rig quirks:
 - **Mouse profile.** carnot's built-in `mouse` profile function is a report-protocol HID, which PicoMite ignores.

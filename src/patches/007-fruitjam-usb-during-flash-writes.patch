@@ -1,0 +1,250 @@
+diff --git a/docs/FruitJam.md b/docs/FruitJam.md
+index 5dc75cd..b30e1d6 100644
+--- a/docs/FruitJam.md
++++ b/docs/FruitJam.md
+@@ -43,6 +43,7 @@ full-scale sine is about 0.31 V rms at the headphone jack.
+ | PIO0, SM0-2 | the USB host (Pico-PIO-USB); PIO0 is not offered to PIO commands |
+ | DMA channel 2 | the USB host (`PIO_USB_DMA`, `configuration.h`); 0 and 1 are the HDMI scanout's |
+ | hardware alarm 2 | the USB host's 1 ms SOF timer |
++| a spin lock (claimed) | the USB host: its frames (core 0) and core 1's backup SOF never on the bus at once |
+ | PIO1 | the SD card (SDIO) |
+ | PIO2 | I2S audio (and user PIO programs) |
+ | GP1, GP2, GP11, GP22 | reserved: USB D+/D-, hub power, codec reset |
+@@ -51,6 +52,15 @@ Pico-PIO-USB works out its PIO clock dividers from clk_sys when the host starts;
+ run time, `USB_pio_host_retune` works them out again. USB has been checked at every HDMI resolution's speed (252,
+ 283.2, 315, 360, 372, 375 and 378 MHz).
+ 
++The USB host on PIO makes the bus's 1 ms frames (SOF) in software, from a timer interrupt on core 0, where the RP2350's
++USB controller makes them in hardware. Core 0 has interrupts off around every flash erase and program (SAVE, AUTOSAVE,
++the A: drive, VAR SAVE ...), for seconds for a large SAVE, and when they are on again it has other timer interrupts to
++catch up on first: without frames for 3 ms the hub and its devices suspend, and their next transactions failed,
++leaving USB dead until a restart. So core 1 sends an SOF whenever there has been none for 1.5 ms, from the HDMI
++scan-out's line interrupt and its other waits, all in the SRAM (`USB_pio_keepalive_poll`, `input/USBKeyboard.c`;
++`pio_usb_host_sof_backup` in `tinyusb-patches/pio_usb.patch`, which also stops a receive at a babbling line instead
++of looping for ever).
++
+ Memory: Pico-PIO-USB adds about 6 KB of flash and 13 KB of RAM to HDMIUSB, so the FRUITJAM build has 20 KB less
+ MMBasic heap (`HEAP_MEMORY_SIZE` 188 KB) and its program flash starts 32 KB later (`FLASH_TARGET_OFFSET` 1248 KB).
+ 
+diff --git a/graphics/HDMI.c b/graphics/HDMI.c
+index b16309b..f348712 100644
+--- a/graphics/HDMI.c
++++ b/graphics/HDMI.c
+@@ -151,6 +151,12 @@
+        first try of this hung core 0 on v_scanline, with core 1 asleep in HDMIWaitLine). Core 0's wait has a limit
+        (a rebuild takes about 30 ms), for a core 1 that has stopped. */
+     volatile uint32_t Core1Busy = 0, FlashHold = 0;
++#if defined(USBKEYBOARD) && defined(PICOMITEFRUITJAM)
++    extern void USB_pio_keepalive_poll(void); // the USB host on PIO: an SOF if core 0 cannot send one (input/USBKeyboard.c)
++#define HDMI_USB_KEEPALIVE() USB_pio_keepalive_poll()
++#else
++#define HDMI_USB_KEEPALIVE() tight_loop_contents()
++#endif
+     void Core1Hold(void) // (nests: fs_flash_prog's, and safe_flash_range_program's inside it)
+     {
+         if (get_core_num() != 0)
+@@ -182,7 +188,7 @@
+             Core1Busy = 0;
+             __dmb();
+             while (FlashHold && timer_hw->timerawl - t0 < 5000000u)
+-                tight_loop_contents();
++                HDMI_USB_KEEPALIVE(); // (no line interrupts now: a lost step can stop the DMA)
+             if (FlashHold)
+             {
+                 Core1Busy = 1;
+@@ -250,6 +256,9 @@
+             hdmi_resync = true; // (the loops return on this, as on hdmi_switch_pending: HDMICore's tail)
+             hdmi_resyncs++;
+         }
++#if defined(USBKEYBOARD) && defined(PICOMITEFRUITJAM)
++        USB_pio_keepalive_poll(); // (after the line's work: the time-critical part is above)
++#endif
+     }
+ 
+     // ----------------------------------------------------------------------------
+@@ -2280,7 +2289,7 @@
+         {
+             uint64_t blank = time_us_64() + HDMI_BLANK_US;
+             while (time_us_64() < blank)
+-                tight_loop_contents();
++                HDMI_USB_KEEPALIVE(); // (the line interrupt is off while the scan-out is rebuilt)
+         }
+         /* Force the safe mode-1 scanout path for the rebuild window. The
+            layer-compositing modes (mode 2) read LayerBuf/SecondLayer at
+diff --git a/input/USBKeyboard.c b/input/USBKeyboard.c
+index c501f5f..532a8da 100644
+--- a/input/USBKeyboard.c
++++ b/input/USBKeyboard.c
+@@ -1794,6 +1794,20 @@ void USB_pio_host_retune(void)
+ 	pio_calculate_clkdiv_from_float(cpu_freq / 96000000, &pp->clk_div_fs_rx.div_int, &pp->clk_div_fs_rx.div_frac);
+ 	pio_calculate_clkdiv_from_float(cpu_freq / 12000000, &pp->clk_div_ls_rx.div_int, &pp->clk_div_ls_rx.div_frac);
+ }
++/* Pico-PIO-USB makes the bus's 1 ms frames (SOF) itself, from a timer interrupt on core 0; the RP2350's USB
++   controller makes them in hardware. When core 0 cannot run that interrupt for 3 ms the bus goes idle, the hub and the
++   devices behind it suspend, their next transactions fail, and TinyUSB never polls those endpoints again: the keyboard
++   and the hub's port changes were dead until a restart. Core 0 has interrupts off around every flash erase and program
++   (disable_interrupts_pico, misc/FileIO.c: SAVE, AUTOSAVE, the A: drive, VAR SAVE ...), for seconds for a large SAVE,
++   and when they come back on it has a backlog of other timer interrupts to run first. So core 1 is the backup: it
++   calls this from the HDMI scan-out's line interrupt and from its other waits (graphics/HDMI.c), all in the SRAM and
++   so whatever core 0 is doing with the flash, and Pico-PIO-USB sends just an SOF when there has been none for 1.5 ms
++   (tinyusb-patches/pio_usb.patch: pio_usb_host_sof_backup, which keeps the two cores off the bus at once). */
++void __not_in_flash_func(USB_pio_keepalive_poll)(void)
++{
++	if (USBenabled)
++		pio_usb_host_sof_backup(1500);
++}
+ /* No SE0 of our own: the hub was power-cycled in USB_pio_host_setup, and the PIO host resets the root port itself
+    when it sees the hub attach. */
+ void USB_bus_reset(void)
+diff --git a/tinyusb-patches/README.md b/tinyusb-patches/README.md
+index 762ddc3..4a1d0a0 100644
+--- a/tinyusb-patches/README.md
++++ b/tinyusb-patches/README.md
+@@ -15,8 +15,11 @@ The script also fetches **Pico-PIO-USB** at 675543b (the commit TinyUSB
+ efab607b8 pins in `tools/get_deps.py`) into the tree's
+ `hw/mcu/raspberry_pi/Pico-PIO-USB`, where TinyUSB's rp2040 `family.cmake`
+ makes the `tinyusb_pico_pio_usb` library of it. Only the FRUITJAM build uses
+-it (a USB host on PIO pins: [`../docs/FruitJam.md`](../docs/FruitJam.md)); it
+-is not patched.
++it (a USB host on PIO pins: [`../docs/FruitJam.md`](../docs/FruitJam.md)).
++`pio_usb.patch` adds `pio_usb_host_sof_backup`, an SOF from another core when
++the frame timer is held off (core 0 writing the flash), with a lock and a
++minimum frame spacing, and stops a receive at a babbling line rather than
++looping for ever.
+ 
+ ## Create the tree
+ 
+diff --git a/tinyusb-patches/pio_usb.patch b/tinyusb-patches/pio_usb.patch
+new file mode 100644
+index 0000000..83c3c94
+--- /dev/null
++++ b/tinyusb-patches/pio_usb.patch
+@@ -0,0 +1,115 @@
++diff --git a/hw/mcu/raspberry_pi/Pico-PIO-USB/src/pio_usb.c b/hw/mcu/raspberry_pi/Pico-PIO-USB/src/pio_usb.c
++index 05dce39..49c24f2 100644
++--- a/hw/mcu/raspberry_pi/Pico-PIO-USB/src/pio_usb.c
+++++ b/hw/mcu/raspberry_pi/Pico-PIO-USB/src/pio_usb.c
++@@ -221,6 +221,8 @@ int __no_inline_not_in_flash_func(pio_usb_bus_receive_packet_and_handshake)(
++       uint8_t data = pio_sm_get(pio_usb_rx, sm_rx) >> 24;
++       if (idx < rx_buf_len) {
++         usb_rx_buffer[idx] = data;
+++      } else if (idx > rx_buf_len + 16) {
+++        return -1; // babble: no packet is this long, so the line is not idle (the 7 us timeout restarts on each byte)
++       }
++       start = get_time_us_32(); // reset timeout when a byte is received
++ 
++diff --git a/hw/mcu/raspberry_pi/Pico-PIO-USB/src/pio_usb.h b/hw/mcu/raspberry_pi/Pico-PIO-USB/src/pio_usb.h
++index 30a87d3..a5873c0 100644
++--- a/hw/mcu/raspberry_pi/Pico-PIO-USB/src/pio_usb.h
+++++ b/hw/mcu/raspberry_pi/Pico-PIO-USB/src/pio_usb.h
++@@ -18,6 +18,7 @@ uint32_t pio_usb_host_get_frame_number(void);
++ 
++ // Call this every 1ms when skip_alarm_pool is true.
++ void pio_usb_host_frame(void);
+++void pio_usb_host_sof_backup(uint32_t late_us);
++ 
++ // Device functions
++ usb_device_t *pio_usb_device_init(const pio_usb_configuration_t *c,
++diff --git a/hw/mcu/raspberry_pi/Pico-PIO-USB/src/pio_usb_host.c b/hw/mcu/raspberry_pi/Pico-PIO-USB/src/pio_usb_host.c
++index 7c18e5f..b7d29aa 100644
++--- a/hw/mcu/raspberry_pi/Pico-PIO-USB/src/pio_usb_host.c
+++++ b/hw/mcu/raspberry_pi/Pico-PIO-USB/src/pio_usb_host.c
++@@ -39,6 +39,12 @@ static uint8_t keepalive_encoded[1];
++ 
++ static bool sof_timer(repeating_timer_t *_rt);
++ 
+++// The SOF can also come from another core (pio_usb_host_sof_backup), when the
+++// frame timer is held off: the lock keeps the two off the bus at once, and
+++// last_sof_us keeps the frames about 1 ms apart whichever sent the last one.
+++static spin_lock_t *sof_lock;
+++static volatile uint32_t last_sof_us;
+++
++ //--------------------------------------------------------------------+
++ // Application API
++ //--------------------------------------------------------------------+
++@@ -87,6 +93,8 @@ usb_device_t *pio_usb_host_init(const pio_usb_configuration_t *c) {
++       pio_usb_ll_encode_tx_data(sof_packet, sizeof(sof_packet), sof_packet_encoded);
++   pio_usb_ll_encode_tx_data(NULL, 0, keepalive_encoded);
++ 
+++  sof_lock = spin_lock_init(spin_lock_claim_unused(true));
+++
++   if (!c->skip_alarm_pool) {
++     _alarm_pool = c->alarm_pool;
++     if (!_alarm_pool) {
++@@ -363,11 +371,62 @@ void __not_in_flash_func(pio_usb_host_frame)(void) {
++ static bool __no_inline_not_in_flash_func(sof_timer)(repeating_timer_t *_rt) {
++   (void)_rt;
++ 
++-  pio_usb_host_frame();
+++  // A frame due less than 0.9 ms after the last SOF is skipped: one from
+++  // pio_usb_host_sof_backup, or a repeating timer held off (interrupts off for
+++  // a while) catching up on its missed calls back to back, which would make
+++  // frames microseconds long.
+++  if (get_time_us_32() - last_sof_us < 900) {
+++    return true;
+++  }
+++  spin_lock_unsafe_blocking(sof_lock);
+++  if (get_time_us_32() - last_sof_us >= 900) {
+++    last_sof_us = get_time_us_32();
+++    pio_usb_host_frame();
+++  }
+++  spin_unlock_unsafe(sof_lock);
++ 
++   return true;
++ }
++ 
+++// For another core to call often (every few tens of microseconds): if no SOF
+++// has gone out for late_us, send one, and nothing else (no transactions, no
+++// connection check, no callbacks), so the bus does not go idle while the frame
+++// timer is held off, e.g. while the application has interrupts off to write
+++// the flash. Without frames for 3 ms the devices suspend, and their next
+++// transactions fail. All in RAM, so it can run while the flash is out of reach.
+++void __no_inline_not_in_flash_func(pio_usb_host_sof_backup)(uint32_t late_us) {
+++  if (!timer_active || !sof_lock ||
+++      get_time_us_32() - last_sof_us < late_us ||
+++      !spin_try_lock_unsafe(sof_lock)) {
+++    return;
+++  }
+++  if (get_time_us_32() - last_sof_us >= late_us) {
+++    last_sof_us = get_time_us_32();
+++    pio_port_t *pp = PIO_USB_PIO_PORT(0);
+++    for (int root_idx = 0; root_idx < PIO_USB_ROOT_PORT_CNT; root_idx++) {
+++      root_port_t *root = PIO_USB_ROOT_PORT(root_idx);
+++      if (!(root->initialized && root->connected && !root->suspended)) {
+++        continue;
+++      }
+++      configure_root_port(pp, root);
+++      if (root->is_fullspeed) {
+++        pio_usb_bus_usb_transfer(pp, sof_packet_encoded, sof_packet_encoded_len);
+++      } else {
+++        pio_usb_bus_usb_transfer(pp, keepalive_encoded, 1);
+++      }
+++    }
+++    // the frame number goes on as pio_usb_host_frame's does (a device
+++    // controller schedules its periodic endpoints by it)
+++    sof_count++;
+++    uint16_t const sof_count_11b = sof_count & 0x7ff;
+++    sof_packet[2] = sof_count_11b & 0xff;
+++    sof_packet[3] = (calc_usb_crc5(sof_count_11b) << 3) | (sof_count_11b >> 8);
+++    sof_packet_encoded_len =
+++        pio_usb_ll_encode_tx_data(sof_packet, sizeof(sof_packet), sof_packet_encoded);
+++  }
+++  spin_unlock_unsafe(sof_lock);
+++}
+++
++ //--------------------------------------------------------------------+
++ // Host Controller functions
++ //--------------------------------------------------------------------+
+diff --git a/tinyusb-patches/setup-tinyusb.sh b/tinyusb-patches/setup-tinyusb.sh
+index 2f71af2..923415d 100755
+--- a/tinyusb-patches/setup-tinyusb.sh
++++ b/tinyusb-patches/setup-tinyusb.sh
+@@ -65,6 +65,8 @@ apply rp2040_usb src/portable/raspberrypi/rp2040/rp2040_usb.c
+ apply cdc_host   src/class/cdc/cdc_host.c src/class/cdc/cdc_host.h
+ apply usbh       src/host/usbh.c
+ apply hub        src/host/hub.c
++apply pio_usb    hw/mcu/raspberry_pi/Pico-PIO-USB/src/pio_usb.c hw/mcu/raspberry_pi/Pico-PIO-USB/src/pio_usb.h \
++                 hw/mcu/raspberry_pi/Pico-PIO-USB/src/pio_usb_host.c
+ 
+ echo
+ echo "Done. ../tinyusb-master is ready; PicoMite builds against it via PICO_TINYUSB_PATH."

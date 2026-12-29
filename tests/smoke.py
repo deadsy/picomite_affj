@@ -9,6 +9,7 @@ Checks that a running PicoMite FRUITJAM build has each of the spec's features wo
   keyboard  a USB keyboard on the AFFJ's USB-A hub (tm6's USB gadget) types a command
   mouse     a USB boot mouse on the hub moves and clicks (DEVICE(MOUSE ...))
   restart   CPU RESTART brings the USB devices back (3 times)
+  flashwrite USB keeps working through writes to the flash (the A: drive), where core 0 has interrupts off
   codec     the TLV320DAC3100 answers on the system I2C, set up (DAC setup register = &HD4)
   audio     PLAY TONE 1000 comes out of the line out at 1 kHz, clean (audio input service)
   sdcard    B: is readable (skipped, not failed, if no card is in the slot)
@@ -186,6 +187,18 @@ def t_restart(rig, c):
     time.sleep(2)
 
 
+def t_flashwrite(rig, c):
+    m = rig.command('for z=1 to 20:open "a:/smoke"+str$(z)+".txt" for output as #1:print #1,string$(200,"y"):close #1'
+                    ':kill "a:/smoke"+str$(z)+".txt":next:print "flashok"', r"\nflashok", 120)
+    c.check("flashwrite: 20 files written to A:", m is not None)
+    time.sleep(1)
+    rig.attach()
+    n = random.randint(1000, 9999)
+    rig.usb("type", f'print "fw=";{n}+1')
+    rig.usb("key", "enter")
+    c.check("flashwrite: the USB keyboard still works after them", rig.expect(f"fw= {n + 1}", 10) is not None)
+
+
 def t_codec(rig, c):
     m = rig.command('i2c write &h18,0,2,0,0:i2c write &h18,1,1,63:i2c read &h18,0,1,a%:? "dac=";hex$(a%);mm.i2c',
                     r"\ndac=[0-9A-F]+[^\n]*\n")
@@ -223,7 +236,7 @@ def t_sdcard(rig, c):
 
 
 TESTS = {"console": t_console, "options": t_options, "display": t_display, "keyboard": t_keyboard,
-         "mouse": t_mouse, "restart": t_restart, "codec": t_codec, "audio": t_audio, "sdcard": t_sdcard}
+         "mouse": t_mouse, "restart": t_restart, "flashwrite": t_flashwrite, "codec": t_codec, "audio": t_audio, "sdcard": t_sdcard}
 
 
 def main() -> int:
