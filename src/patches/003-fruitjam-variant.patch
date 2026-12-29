@@ -1,0 +1,345 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 07bbdd9..46bf5b7 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.13)
+ 
+ # Valid builds are PICO, PICOUSB, PICOMIN, VGA, VGAUSB, WEB,
+ # PICORP2350, PICOUSBRP2350, VGARP2350, VGAUSBRP2350, WEBRP2350, PICOCALC, HDMI, HDMIUSB,
+-# PICOBTRP2350, PICOBTHRP2350, HDMIBTH, HDMIWEB, PC3, WEBUSBRP2350, HDMIUSBWIFI.
++# PICOBTRP2350, PICOBTHRP2350, HDMIBTH, HDMIWEB, PC3, WEBUSBRP2350, HDMIUSBWIFI, FRUITJAM.
+ set(VALID_COMPILE_VARIANTS
+ 	PICO
+ 	PICOUSB
+@@ -25,6 +25,7 @@ set(VALID_COMPILE_VARIANTS
+ 	PICOCALC
+ 	WEBUSBRP2350
+ 	HDMIUSBWIFI
++	FRUITJAM
+ )
+ 
+ # VS Code uses this default when COMPILE is not supplied explicitly.
+@@ -40,6 +41,16 @@ if(COMPILE_INDEX EQUAL -1)
+ 	message(FATAL_ERROR "Unsupported COMPILE value '${COMPILE}'. Valid values: ${VALID_COMPILE_VARIANTS_TEXT}")
+ endif()
+ 
++# FRUITJAM = HDMIUSB on the Adafruit Fruit Jam (RP2350B, https://www.adafruit.com/product/6200). It is HDMIUSB in
++# every variant list below; IS_FRUITJAM changes only what the board needs: PICO_BOARD adafruit_fruit_jam, and the
++# USB host on Pico-PIO-USB (GP1/GP2, behind the board's own 4-port hub) instead of the RP2350's USB controller,
++# which is wired to the board's USB-C port. PICOMITEFRUITJAM is the define the sources see.
++set(IS_FRUITJAM FALSE)
++if(COMPILE STREQUAL "FRUITJAM")
++	set(IS_FRUITJAM TRUE)
++	set(COMPILE HDMIUSB)
++endif()
++
+ macro(compile_is_in outvar)
+ 	set(_compile_variants ${ARGN})
+ 	list(FIND _compile_variants "${COMPILE}" _compile_index)
+@@ -517,6 +528,8 @@ if(IS_RP2350)
+ 	set(PICO_PLATFORM rp2350)
+ 	if((IS_WEBRP2350 OR IS_HDMIWEB OR IS_BT OR IS_BTH OR IS_PICOCALC OR IS_WEBUSB) AND NOT IS_USBWIFI)
+ 		set(_PM_BOARD pimoroni_pico_plus2_w_rp2350)
++	elseif(IS_FRUITJAM)
++		set(_PM_BOARD adafruit_fruit_jam)
+ 	else()
+ 		set(_PM_BOARD pimoroni_pga2350)
+ 	endif()
+@@ -1308,6 +1321,18 @@ if(USES_USB_HOST)
+ 	)
+ endif()
+ 
++if(IS_FRUITJAM)
++	# The USB host on Pico-PIO-USB (tinyusb-patches/setup-tinyusb.sh fetches it into the TinyUSB tree, where
++	# TinyUSB's rp2040 family.cmake makes the tinyusb_pico_pio_usb library of it). usb_host_files/tusb_config.h
++	# selects the PIO root port on PICOMITEFRUITJAM.
++	if(NOT TARGET tinyusb_pico_pio_usb)
++		message(FATAL_ERROR "FRUITJAM: no tinyusb_pico_pio_usb - run tinyusb-patches/setup-tinyusb.sh again "
++			"(it fetches Pico-PIO-USB into ${PICO_TINYUSB_PATH}/hw/mcu/raspberry_pi/Pico-PIO-USB)")
++	endif()
++	target_link_libraries(PicoMite tinyusb_pico_pio_usb)
++	target_compile_definitions(PicoMite PRIVATE PICOMITEFRUITJAM)
++endif()
++
+ if(USES_PICO_MULTICORE)
+ 	target_link_libraries(PicoMite pico_multicore)
+ endif()
+diff --git a/PicoMite.c b/PicoMite.c
+index 76080aa..3bfaa3d 100644
+--- a/PicoMite.c
++++ b/PicoMite.c
+@@ -3885,6 +3885,12 @@ uint32_t testPSRAM(void)
+                 cyw43_sms |= 1u << sm;
+             }
+         pio_clkdiv_restart_sm_mask(cyw43_pio, cyw43_sms);
++#endif
++#if defined(USBKEYBOARD) && CFG_TUH_RPI_PIO_USB
++        {
++            extern void USB_pio_host_retune(void);
++            USB_pio_host_retune(); /* the USB host on PIO: its dividers for the new clk_sys (input/USBKeyboard.c) */
++        }
+ #endif
+         restore_interrupts(irqs);
+ 
+@@ -4847,6 +4853,10 @@ uint32_t testPSRAM(void)
+         // MMBasic reboot) holds its old USB address and ignores re-enumeration.
+         // Enumeration is deferred to tuh_task() in the main loop, which runs
+         // after the reset, so re-enumeration starts from a clean bus.
++#if CFG_TUH_RPI_PIO_USB
++        extern void USB_pio_host_setup(void);
++        USB_pio_host_setup(); // the PIO root port's pins, PIO and DMA, and the hub's power (input/USBKeyboard.c)
++#endif
+         tusb_init(BOARD_TUH_RHPORT, &host_init);
+         USB_host_controller_tuning(); // MULTI_HUB_FIX (rp2350)
+         USB_bus_reset();              // force any attached hub back to Default state
+diff --git a/configuration.h b/configuration.h
+index a61cb4c..a4fc250 100644
+--- a/configuration.h
++++ b/configuration.h
+@@ -252,14 +252,25 @@ extern "C"
+       development"): threads Stage P4 went 1,072 bytes over. */
+    /* +16 KB (2026-12-10, Peter: "All variants that need more flash get it"): the clock in UTC's core (OPTION
+       TIMEZONE on every build, core/Zone.c) went 624 bytes over. */
++#ifdef PICOMITEFRUITJAM
++   /* +32 KB: the USB host on Pico-PIO-USB is about 6 KB more than HDMIUSB, which itself is 6.7 KB over 1216 KB when
++      built with GCC 16.2. A new build, so no A: drive moves. */
++#define FLASH_TARGET_OFFSET (1248 * 1024)
++#else
+ #define FLASH_TARGET_OFFSET (1216 * 1024)
++#endif
+    /* -4 KB (2026-09-29): the 64 more global slots (MAXGLOBALVARS 544) put the
+       C heap 872 bytes past the end of RAM. */
+    /* +40 KB (2026-10-01): the variable table's records moved into the heap (compact-vars); ~4 KB of RAM margin left for the stack. */
+    /* +20 KB (2026-10-02): the SUB/FUNCTION table's RAM (funtbl) given to the heap by the name index; ~3.7 KB of RAM margin left for the stack. */
+    /* +4 KB heap and +4 KB program (2026-10-02, Peter): libgcc's complex arithmetic left RAM; ~4 KB of RAM margin left for the stack.  The larger program size moves the flash layout and A:. */
+    /* -4 KB (2026-11-26, Peter): threads left 1,140 bytes of RAM margin for the stack (5.1 KB now). MAX_PROG_SIZE is pinned. */
++#ifdef PICOMITEFRUITJAM
++   /* -20 KB: the USB host on Pico-PIO-USB (its 6 KB endpoint pool and its RAM-resident code) went 13.4 KB over. */
++#define HEAP_MEMORY_SIZE (188 * 1024)
++#else
+ #define HEAP_MEMORY_SIZE (208 * 1024)
++#endif
+ #define MAX_PROG_SIZE (152 * 1024) // (148 KB until 2026-10-02; moving it moves the flash layout and A:)
+ #define MagicKey 0xDD897EB9
+ #endif
+@@ -1137,6 +1148,9 @@ extern "C"
+ #define PIO_RX_DMA2 9
+ #define SHARE_DMA_DATA 10
+ #define SHARE_DMA_CTRL 11
++#ifdef PICOMITEFRUITJAM
++#define PIO_USB_DMA 2 /* the USB host on Pico-PIO-USB (input/USBKeyboard.c): not 0, the HDMI scanout's */
++#endif
+ #ifdef rp2350
+ /* OPTION SDCARD SDIO: the SD card in 4-bit SD mode on PIO1 (misc/SDIO.c, docs/SDIO_4bit_Design_Review.md), about
+    7.2 KB of flash and 0.9 KB of RAM. In every RP2350 build but the PicoMitePicoCalc, whose SD card is fixed and
+diff --git a/input/USBKeyboard.c b/input/USBKeyboard.c
+index 2862714..c501f5f 100644
+--- a/input/USBKeyboard.c
++++ b/input/USBKeyboard.c
+@@ -48,6 +48,10 @@ the non US keyboard layouts
+ #include "tusb.h"
+ #include "hardware/structs/usb.h"
+ #include "hardware/irq.h" /* USB_bus_reset: irq_set_enabled(USBCTRL_IRQ) across the SE0 reset */
++#if CFG_TUH_RPI_PIO_USB
++#include "pio_usb.h" /* the USB host on Pico-PIO-USB (PICOMITEFRUITJAM) */
++#include "pio_usb_ll.h"
++#endif
+ #ifdef USBKEYBOARD
+ #include "Audio.h"
+ #include "Connect.h"
+@@ -1749,6 +1753,56 @@ static void touch_reassemble(uint8_t dev_addr, uint8_t instance,
+  * The controller must already be initialised (tuh_init / rp2040_usb_init) so
+  * the PHY is powered and muxed before this is called.
+  */
++#if CFG_TUH_RPI_PIO_USB
++/* The USB host on Pico-PIO-USB (usb_host_files/tusb_config.h): the root port is a pair of GPIOs driven by PIO, and
++   the RP2350's own USB controller is not used. On the Adafruit Fruit Jam the root port is GP1 (D+) / GP2 (D-), into
++   the board's 4-port hub, whose power and the ports' VBUS are switched by GP11 (active high).
++
++   Resources (configuration.h): PIO0 SM0-2 (so PIO0 is not offered to PIO commands, misc/Custom.c), DMA channel
++   PIO_USB_DMA, and hardware alarm 2, which Pico-PIO-USB takes for its 1 ms SOF timer. Its PIO dividers are worked
++   out from clk_sys when the host starts: a speed that is a multiple of 12 MHz keeps them whole. */
++void USB_pio_host_setup(void)
++{
++	pio_usb_configuration_t cfg = PIO_USB_DEFAULT_CONFIG;
++	cfg.pin_dp = PIO_USB_DP_PIN;
++	cfg.pio_tx_num = 0;
++	cfg.pio_rx_num = 0;
++	cfg.tx_ch = PIO_USB_DMA;
++	tuh_configure(BOARD_TUH_RHPORT, TUH_CFGID_RPI_PIO_USB_CONFIGURATION, &cfg);
++#ifdef PIO_USB_VBUSEN_PIN
++	/* Power the hub off and on, so it (and everything behind it) starts from its power-on state: the PIO root
++	   port has no SE0 reset of its own before tuh_init, and a hub kept powered across a CPU RESTART would keep
++	   its old address. Off for 100 ms lets the ports' VBUS fall. */
++	gpio_init(PIO_USB_VBUSEN_PIN);
++	gpio_set_dir(PIO_USB_VBUSEN_PIN, GPIO_OUT);
++	gpio_put(PIO_USB_VBUSEN_PIN, !PIO_USB_VBUSEN_STATE);
++	uSec(100000);
++	gpio_put(PIO_USB_VBUSEN_PIN, PIO_USB_VBUSEN_STATE);
++#endif
++}
++/* clk_sys has moved (CPUSpeedRuntime, PicoMite.c, with interrupts off): Pico-PIO-USB works out its PIO dividers
++   from clk_sys only once, in pio_usb_host_init, and sets them on the state machines for each packet, so the stored
++   ones are worked out again here, as it does. */
++void USB_pio_host_retune(void)
++{
++	if (!USBenabled)
++		return;
++	pio_port_t *pp = PIO_USB_PIO_PORT(0);
++	float const cpu_freq = (float)clock_get_hz(clk_sys);
++	pio_calculate_clkdiv_from_float(cpu_freq / 48000000, &pp->clk_div_fs_tx.div_int, &pp->clk_div_fs_tx.div_frac);
++	pio_calculate_clkdiv_from_float(cpu_freq / 6000000, &pp->clk_div_ls_tx.div_int, &pp->clk_div_ls_tx.div_frac);
++	pio_calculate_clkdiv_from_float(cpu_freq / 96000000, &pp->clk_div_fs_rx.div_int, &pp->clk_div_fs_rx.div_frac);
++	pio_calculate_clkdiv_from_float(cpu_freq / 12000000, &pp->clk_div_ls_rx.div_int, &pp->clk_div_ls_rx.div_frac);
++}
++/* No SE0 of our own: the hub was power-cycled in USB_pio_host_setup, and the PIO host resets the root port itself
++   when it sees the hub attach. */
++void USB_bus_reset(void)
++{
++}
++void USB_host_controller_tuning(void)
++{
++}
++#else
+ #define USB_BUS_RESET_PHY_OVERRIDE_EN (USB_USBPHY_DIRECT_OVERRIDE_TX_DM_OE_OVERRIDE_EN_BITS | USB_USBPHY_DIRECT_OVERRIDE_TX_DM_OVERRIDE_EN_BITS | \
+ 									   USB_USBPHY_DIRECT_OVERRIDE_TX_DP_OE_OVERRIDE_EN_BITS | USB_USBPHY_DIRECT_OVERRIDE_TX_DP_OVERRIDE_EN_BITS)
+ void USB_bus_reset(void)
+@@ -1806,6 +1860,7 @@ void USB_host_controller_tuning(void)
+ 	   shows noise-triggered panics. */
+ #endif
+ }
++#endif /* CFG_TUH_RPI_PIO_USB */
+ void clearrepeat(void)
+ {
+ 	keytimer = 0;
+@@ -1869,6 +1924,12 @@ void USB_sound_service(void)
+ extern volatile unsigned short pm_usb_fault_n[];
+ extern volatile unsigned short pm_usb_fault_ep[];
+ extern volatile unsigned short pm_usb_fault_total;
++#if CFG_TUH_RPI_PIO_USB
++/* The fault counts above are kept by the RP2350 USB controller's host driver (hcd_rp2040.c), not used here */
++void USB_fault_service(void)
++{
++}
++#else
+ extern volatile uint32_t pm_usb_rx_timeout_idle; /* interrupt polls that timed out (hcd_rp2040.c); never prints a line itself */
+ void USB_fault_service(void)
+ {
+@@ -1943,6 +2004,7 @@ void USB_fault_service(void)
+ 	MMPrintString("]\r\n");
+ 	busy = 0;
+ }
++#endif /* CFG_TUH_RPI_PIO_USB */
+ bool diff_than_2(uint8_t x, uint8_t y)
+ {
+ 	return (x - y > 4) || (y - x > 4);
+diff --git a/misc/Custom.c b/misc/Custom.c
+index 3b96c26..1771cf3 100644
+--- a/misc/Custom.c
++++ b/misc/Custom.c
+@@ -131,7 +131,9 @@ bool PIO2 = false;
+    from MMBasic). Exclude it here so PIO0/PIO1/PIO2 aren't defined twice. */
+ #if defined(PICOMITEVGA) && (!defined(PICOMITEHDMIWEB) || defined(USBWIFI)) // (USBWIFI: no radio on a PIO)
+ #ifdef rp2350
+-#ifdef HDMI
++#if defined(PICOMITEFRUITJAM)
++bool PIO0 = false; /* the USB host on Pico-PIO-USB (input/USBKeyboard.c) */
++#elif defined(HDMI)
+ bool PIO0 = true;
+ #else
+ bool PIO0 = false;
+diff --git a/misc/FileIO.c b/misc/FileIO.c
+index 260980f..86b6fec 100644
+--- a/misc/FileIO.c
++++ b/misc/FileIO.c
+@@ -8343,10 +8343,22 @@ void ResetOptions(bool startup)
+     Option.CPU_Speed = CPUFreqs[Option.Resolution];
+ #ifdef USBKEYBOARD
+ #ifdef HDMI
++#ifdef PICOMITEFRUITJAM
++    /* The Adafruit Fruit Jam's DVI connector: CK on GP12/13, D0 GP14/15, D1 GP16/17, D2 GP18/19 (- then +), as
++       OPTION HDMI PINS 1, 3, 5, 7. 640x480 at 252 MHz, the speed its USB host on PIO is known good at. The serial
++       console below (COM2 on GP8/GP9) is the board's debug UART. */
++    Option.HDMIclock = 1;
++    Option.HDMId0 = 3;
++    Option.HDMId1 = 5;
++    Option.HDMId2 = 7;
++    Option.Resolution = R640x480f252;
++    Option.CPU_Speed = CPUFreqs[Option.Resolution];
++#else
+     Option.HDMIclock = 2;
+     Option.HDMId0 = 0;
+     Option.HDMId1 = 6;
+     Option.HDMId2 = 4;
++#endif
+ #ifdef HDMICUTDOWN
+     /* HDMIBTH/HDMIWEB factory default matches the full HDMI build:
+        640x480 at 315 MHz (75 Hz). 1024x600 (252 MHz) and the other
+diff --git a/misc/SDCard.c b/misc/SDCard.c
+index 328359f..d6559fa 100644
+--- a/misc/SDCard.c
++++ b/misc/SDCard.c
+@@ -1469,7 +1469,9 @@ static DRESULT USB_MSC_HOT_FUNC(msc_wait_chain_complete)(uint32_t timeout_ms)
+ 			}
+ 		}
+ 
++#if !CFG_TUH_RPI_PIO_USB /* (Pico-PIO-USB does its transfers in its own SOF timer interrupt) */
+ 		tuh_int_handler(0, false);
++#endif
+ 		tuh_task();
+ 		if (time_us_64() >= deadline)
+ 		{
+@@ -1548,7 +1550,9 @@ static bool USB_MSC_HOT_FUNC(msc_wait_ready)(uint32_t timeout_ms)
+ 	uint64_t deadline = time_us_64() + (uint64_t)timeout_ms * 1000;
+ 	while (!tuh_msc_ready(msc_dev_addr))
+ 	{
++#if !CFG_TUH_RPI_PIO_USB /* (Pico-PIO-USB does its transfers in its own SOF timer interrupt) */
+ 		tuh_int_handler(0, false);
++#endif
+ 		tuh_task();
+ 		if (time_us_64() >= deadline)
+ 			return false;
+@@ -1562,7 +1566,9 @@ static DRESULT msc_wait_complete(uint32_t timeout_ms)
+ 	uint64_t deadline = time_us_64() + (uint64_t)timeout_ms * 1000;
+ 	while (!msc_transfer_complete)
+ 	{
++#if !CFG_TUH_RPI_PIO_USB /* (Pico-PIO-USB does its transfers in its own SOF timer interrupt) */
+ 		tuh_int_handler(0, false); /* poll USB hardware directly - IRQ may not be firing */
++#endif
+ 		tuh_task();
+ 		if (time_us_64() >= deadline)
+ 			return RES_ERROR;
+@@ -2750,6 +2756,12 @@ void dobacklight(void)
+ void InitReservedIO(void)
+ {
+ 
++#ifdef PICOMITEFRUITJAM
++	/* The USB host on Pico-PIO-USB (input/USBKeyboard.c): D+ and D-, and the hub's power */
++	ExtCfg(PINMAP[PIO_USB_DP_PIN], EXT_BOOT_RESERVED, 0);
++	ExtCfg(PINMAP[PIO_USB_DP_PIN + 1], EXT_BOOT_RESERVED, 0);
++	ExtCfg(PINMAP[PIO_USB_VBUSEN_PIN], EXT_BOOT_RESERVED, 0);
++#endif
+ #ifdef rp2350
+ 	if (Option.PSRAM_CS_PIN)
+ 	{
+diff --git a/usb_host_files/tusb_config.h b/usb_host_files/tusb_config.h
+index 0667eb0..1655f0e 100644
+--- a/usb_host_files/tusb_config.h
++++ b/usb_host_files/tusb_config.h
+@@ -41,7 +41,16 @@ extern "C"
+ 
+ #if CFG_TUSB_MCU == OPT_MCU_RP2040
+ // change to 1 if using pico-pio-usb as host controller for raspberry rp2040
++#ifdef PICOMITEFRUITJAM
++// The Adafruit Fruit Jam: the USB-A ports are on Pico-PIO-USB (GP1/GP2, behind the board's hub); the RP2350's own
++// USB controller is on the USB-C port, and unused. Set up by USB_pio_host_setup (input/USBKeyboard.c).
++#define CFG_TUH_RPI_PIO_USB 1
++#define PIO_USB_DP_PIN 1        // D+, with D- on the next pin
++#define PIO_USB_VBUSEN_PIN 11   // the hub's power and the ports' VBUS
++#define PIO_USB_VBUSEN_STATE 1  // (active high)
++#else
+ #define CFG_TUH_RPI_PIO_USB 0
++#endif
+ #define BOARD_TUH_RHPORT CFG_TUH_RPI_PIO_USB
+ #endif
+ // RHPort number used for host can be defined by board.mk, default to port 0

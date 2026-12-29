@@ -2,3 +2,5 @@ build
 dl
 .stamp*
 src/picomite
+src/tinyusb-master
+build-hdmiusb

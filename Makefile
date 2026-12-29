@@ -14,22 +14,23 @@ PIOASM = $(EXT)/usr/lib/cmake/pioasm
 
 #------------------------------------------------------------------------------
 
-# pick a rp2350 board
-BOARD = adafruit_fruit_jam
+# PicoMite build variant (upstream CMakeLists.txt COMPILE)
+VARIANT = FRUITJAM
 
 BLD_PATH = $(TOP)/build
 SRC_PATH = $(TOP)/src/picomite
 
 .PHONY: all
-all: .stamp_src
+all: src
 	cmake -GNinja -S $(SRC_PATH) -B $(BLD_PATH) \
 		-DPICO_SDK_PATH=$(SDK_PATH) \
 		-DPICO_TOOLCHAIN_PATH=$(TOOLS_PATH) \
 		-Dpicotool_DIR=$(PICOTOOL) \
 		-Dpioasm_DIR=$(PIOASM) \
-		-DCOMPILE=HDMIUSB \
-		-DRP2350_BOARD=$(BOARD)
+		-DCOMPILE=$(VARIANT)
 	ninja -C $(BLD_PATH)
+	PATH=$(TOOLS_PATH):$$PATH python3 -I $(SRC_PATH)/tools/GetHighestHexAddress.py \
+		$(BLD_PATH)/PicoMite.hex $(BLD_PATH)/PicoMite.elf.map
 
 #------------------------------------------------------------------------------
 
@@ -40,10 +41,9 @@ clean:
 .PHONY: clobber
 clobber: clean
 	make -C $(SRC) clean
-	-rm .stamp*
 
-.stamp_src:
+.PHONY: src
+src:
 	make -C $(SRC) all
-	touch $@
 
 #------------------------------------------------------------------------------

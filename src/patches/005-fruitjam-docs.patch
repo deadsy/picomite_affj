@@ -1,0 +1,99 @@
+diff --git a/buildpicomite.bat b/buildpicomite.bat
+index ab6eb48..9b14e84 100644
+--- a/buildpicomite.bat
++++ b/buildpicomite.bat
+@@ -35,7 +35,7 @@ if errorlevel 1 (
+ 
+ :: Target lists: space separated "COMPILE:outputfilename" entries
+ set "targets_rp2040=PICO:PicoMiteRP2040 PICOMIN:PicoMiteRP2040MIN PICOUSB:PicoMiteRP2040USB VGA:PicoMiteRP2040VGA VGAUSB:PicoMiteRP2040VGAUSB WEB:WebMiteRP2040"
+-set "targets_rp2350=WEBRP2350:WebMiteRP2350 VGARP2350:PicoMiteRP2350VGA VGAUSBRP2350:PicoMiteRP2350VGAUSB PICORP2350:PicoMiteRP2350 PICOUSBRP2350:PicoMiteRP2350USB PICOBTRP2350:PicoMiteRP2350BT PICOBTHRP2350:PicoMiteRP2350BTH HDMI:PicoMiteHDMI HDMIUSB:PicoMiteHDMIUSB HDMIWEB:PicoMiteHDMIWEB HDMIUSBWIFI:PicoMiteHDMIUSBWEB HDMIBTH:PicoMiteHDMIBTH PC3:PicoMitePC3 PICOCALC:PicoMitePicoCalc WEBUSBRP2350:WebMiteRP2350USB"
++set "targets_rp2350=WEBRP2350:WebMiteRP2350 VGARP2350:PicoMiteRP2350VGA VGAUSBRP2350:PicoMiteRP2350VGAUSB PICORP2350:PicoMiteRP2350 PICOUSBRP2350:PicoMiteRP2350USB PICOBTRP2350:PicoMiteRP2350BT PICOBTHRP2350:PicoMiteRP2350BTH HDMI:PicoMiteHDMI HDMIUSB:PicoMiteHDMIUSB HDMIWEB:PicoMiteHDMIWEB HDMIUSBWIFI:PicoMiteHDMIUSBWEB HDMIBTH:PicoMiteHDMIBTH PC3:PicoMitePC3 PICOCALC:PicoMitePicoCalc WEBUSBRP2350:WebMiteRP2350USB FRUITJAM:PicoMiteFruitJam"
+ 
+ :: Parse the optional build target argument
+ ::   (none)   -> build everything
+diff --git a/docs/FruitJam.md b/docs/FruitJam.md
+new file mode 100644
+index 0000000..b87b117
+--- /dev/null
++++ b/docs/FruitJam.md
+@@ -0,0 +1,62 @@
++# PicoMite on the Adafruit Fruit Jam (COMPILE=FRUITJAM)
++
++The [Adafruit Fruit Jam](https://www.adafruit.com/product/6200) is an RP2350B board (16 MB flash, 8 MB PSRAM) with a
++DVI connector, a 4-port USB hub on its USB-A sockets, an SD card slot and a TLV320DAC3100 audio codec (headphone jack
++and speaker). `COMPILE=FRUITJAM` is the HDMIUSB build for it: PicoMiteHDMI MMBasic USB, with
++
++- **PICO_BOARD `adafruit_fruit_jam`** (the Pico SDK's board header), and
++- **the USB host on Pico-PIO-USB.** The board's USB-A ports are behind its own hub (`1a86:8091`), whose upstream
++  port is wired to GP1 (D+) and GP2 (D-), not to the RP2350's USB controller (that is the USB-C socket: power, and the
++  boot ROM's disk). TinyUSB drives the hub's port through Pico-PIO-USB (`CFG_TUH_RPI_PIO_USB`,
++  `usb_host_files/tusb_config.h`). GP11 switches the hub's power and the ports' VBUS; it is turned off for 100 ms and
++  on again at every start, so the hub and everything behind it start from power-on (`USB_pio_host_setup`,
++  `input/USBKeyboard.c`).
++
++Everything else is the HDMIUSB build: keyboards, mice, gamepads, USB drives and the rest behind the hub, as on a
++PicoComputer.
++
++## Factory settings
++
++What a new Fruit Jam starts with (`ResetOptions`, `misc/FileIO.c`); each can be changed with its OPTION as usual.
++
++| Setting | Option | Board wiring |
++|---|---|---|
++| Console | `OPTION SERIAL CONSOLE COM2,GP8,GP9` | the debug UART (uart1) |
++| Display | `OPTION HDMI PINS 1, 3, 5, 7`, `OPTION RESOLUTION 640x480,252000` | DVI: CK GP12/13, D0 GP14/15, D1 GP16/17, D2 GP18/19 |
++| System I2C | `OPTION SYSTEM I2C GP20,GP21` | STEMMA QT, and the audio codec (0x18) |
++| Audio | `OPTION AUDIO I2S GP26,GP24` (PWM slice 5) | I2S to the TLV320DAC3100: BCLK GP26, WS GP27, DIN GP24 |
++| SD card | `OPTION SDCARD SDIO GP34, GP35, GP36` | 4-bit SD: CLK GP34, CMD GP35, D0-D3 GP36-GP39 |
++
++## Audio
++
++The TLV320DAC3100 (`io/TLV320DAC3100.c`) is reset (GP22, which resets the ESP32-C6 too) and set up over the system
++I2C at boot, if OPTION AUDIO I2S and OPTION SYSTEM I2C are set. PicoMite gives it no MCLK: its PLL runs from BCLK,
++which is 64 times the sample rate, and its dividers are set again for each sample rate (8 to 96 kHz) when the audio
++rate changes. The headphone output and the class-D speaker output are both on; the DAC's volume is -6 dB, so a
++full-scale sine is about 0.31 V rms at the headphone jack.
++
++## Resources
++
++| Resource | Used by |
++|---|---|
++| PIO0, SM0-2 | the USB host (Pico-PIO-USB); PIO0 is not offered to PIO commands |
++| DMA channel 2 | the USB host (`PIO_USB_DMA`, `configuration.h`); 0 and 1 are the HDMI scanout's |
++| hardware alarm 2 | the USB host's 1 ms SOF timer |
++| PIO1 | the SD card (SDIO) |
++| PIO2 | I2S audio (and user PIO programs) |
++| GP1, GP2, GP11, GP22 | reserved: USB D+/D-, hub power, codec reset |
++
++Pico-PIO-USB works out its PIO clock dividers from clk_sys when the host starts; when RESOLUTION changes clk_sys at
++run time, `USB_pio_host_retune` works them out again. USB has been checked at every HDMI resolution's speed (252,
++283.2, 315, 360, 372, 375 and 378 MHz).
++
++Memory: Pico-PIO-USB adds about 6 KB of flash and 13 KB of RAM to HDMIUSB, so the FRUITJAM build has 20 KB less
++MMBasic heap (`HEAP_MEMORY_SIZE` 188 KB) and its program flash starts 32 KB later (`FLASH_TARGET_OFFSET` 1248 KB).
++
++## Building
++
++    tinyusb-patches/setup-tinyusb.sh        # once: TinyUSB and Pico-PIO-USB
++    cmake -G Ninja -B build -DCOMPILE=FRUITJAM -DCMAKE_BUILD_TYPE=Release .
++    ninja -C build
++
++Flash `build/PicoMite.uf2` by holding button 1 (BOOT) while pressing reset, and copying it to the `RP2350` drive.
+diff --git a/tinyusb-patches/README.md b/tinyusb-patches/README.md
+index addfd93..762ddc3 100644
+--- a/tinyusb-patches/README.md
++++ b/tinyusb-patches/README.md
+@@ -11,6 +11,13 @@ The build expects the patched tree in a **sibling directory** `../tinyusb-master
+ [`../CMakeLists.txt`](../CMakeLists.txt). The Pico SDK's own bundled TinyUSB is
+ left untouched.
+ 
++The script also fetches **Pico-PIO-USB** at 675543b (the commit TinyUSB
++efab607b8 pins in `tools/get_deps.py`) into the tree's
++`hw/mcu/raspberry_pi/Pico-PIO-USB`, where TinyUSB's rp2040 `family.cmake`
++makes the `tinyusb_pico_pio_usb` library of it. Only the FRUITJAM build uses
++it (a USB host on PIO pins: [`../docs/FruitJam.md`](../docs/FruitJam.md)); it
++is not patched.
++
+ ## Create the tree
+ 
+ Run once, from the PicoMite repo, before the first build:
