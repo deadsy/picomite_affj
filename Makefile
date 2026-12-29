@@ -15,7 +15,7 @@ PIOASM = $(EXT)/usr/lib/cmake/pioasm
 #------------------------------------------------------------------------------
 
 # pick a rp2350 board
-BOARD = waveshare_rp2350_zero
+BOARD = adafruit_fruit_jam
 
 BLD_PATH = $(TOP)/build
 SRC_PATH = $(TOP)/src/picomite

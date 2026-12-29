@@ -1,4 +1,4 @@
-# picomite
+# PicoMite ported to the Adafruit Fruit Jam (AFFJ)
 
-PicoMite Hacking
+ * https://github.com/UKTailwind/PicoMite
 
