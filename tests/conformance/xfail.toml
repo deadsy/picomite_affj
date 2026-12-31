@@ -1,0 +1,25 @@
+# Known failures on the Fruit Jam, added to the suite's own xfail.toml by run.py (its format: module, test labels,
+# station, reason). A listed failure is reported, not counted red; one that passes is reported as fixed, so the
+# entry can go. A module that stops with an MMBasic error is still red: its later checks never ran.
+# docs/conformance.md has the whole account.
+
+[[xfail]]
+module = "pio"
+station = "affj"
+test = "one PIO is free for programs"
+reason = "AFFJ port, by design: PIO0 is the USB host (Pico-PIO-USB, all 32 instructions), PIO1 the SD card (SDIO) and PIO2 I2S audio, so with the factory options no PIO block is left for the PIO commands. OPTION SDCARD GP39, GP34, GP35, GP36 (SPI, then a power cycle) frees PIO1 at about 1/7 of SDIO's read speed (docs/FruitJam.md)."
+date = "2026-12-30"
+
+[[xfail]]
+module = "flow"
+station = "affj"
+test = "a loop started again with another counter"
+reason = "Upstream MMBasic, not the port: a FOR started again with another array element as its counter before its NEXT runs on with the first. A check of the conformance suite's d585d00 (one of the ten faults of 30 December 2026); not fixed in PicoMite 7fb51c9."
+date = "2026-12-30"
+
+[[xfail]]
+module = "longself"
+station = "affj"
+test = ["COPY of a long string to itself: its length", "COPY into an array that is too small", "that array is as it was", "BASE64 of a long string into itself, 1 to 30 bytes", "AES128 ENCRYPT CBC into itself", "AES128 DECRYPT CBC into itself", "AES128 DECRYPT CTR into itself"]
+reason = "Upstream MMBasic, not the port: LONGSTRING COPY, BASE64 and AES128 with one array as both source and destination read what they have already written. A check of the conformance suite's d585d00 (30 December 2026); not fixed in PicoMite 7fb51c9."
+date = "2026-12-30"

@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 07bbdd9..46bf5b7 100644
+index cf140c6..9948659 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.13)
@@ -45,7 +45,7 @@ index 07bbdd9..46bf5b7 100644
  	else()
  		set(_PM_BOARD pimoroni_pga2350)
  	endif()
-@@ -1308,6 +1321,18 @@ if(USES_USB_HOST)
+@@ -1309,6 +1322,18 @@ if(USES_USB_HOST)
  	)
  endif()
  
@@ -65,10 +65,10 @@ index 07bbdd9..46bf5b7 100644
  	target_link_libraries(PicoMite pico_multicore)
  endif()
 diff --git a/PicoMite.c b/PicoMite.c
-index 76080aa..3bfaa3d 100644
+index 3fd9dbe..abff4f4 100644
 --- a/PicoMite.c
 +++ b/PicoMite.c
-@@ -3885,6 +3885,12 @@ uint32_t testPSRAM(void)
+@@ -3901,6 +3901,12 @@ uint32_t testPSRAM(void)
                  cyw43_sms |= 1u << sm;
              }
          pio_clkdiv_restart_sm_mask(cyw43_pio, cyw43_sms);
@@ -81,7 +81,7 @@ index 76080aa..3bfaa3d 100644
  #endif
          restore_interrupts(irqs);
  
-@@ -4847,6 +4853,10 @@ uint32_t testPSRAM(void)
+@@ -4863,6 +4869,10 @@ uint32_t testPSRAM(void)
          // MMBasic reboot) holds its old USB address and ignores re-enumeration.
          // Enumeration is deferred to tuh_task() in the main loop, which runs
          // after the reset, so re-enumeration starts from a clean bus.
@@ -234,7 +234,7 @@ index 2862714..c501f5f 100644
  {
  	return (x - y > 4) || (y - x > 4);
 diff --git a/misc/Custom.c b/misc/Custom.c
-index 3b96c26..1771cf3 100644
+index 8bd8503..0705f84 100644
 --- a/misc/Custom.c
 +++ b/misc/Custom.c
 @@ -131,7 +131,9 @@ bool PIO2 = false;
@@ -249,10 +249,10 @@ index 3b96c26..1771cf3 100644
  #else
  bool PIO0 = false;
 diff --git a/misc/FileIO.c b/misc/FileIO.c
-index 260980f..86b6fec 100644
+index e3bc1bb..6dc2e7e 100644
 --- a/misc/FileIO.c
 +++ b/misc/FileIO.c
-@@ -8343,10 +8343,22 @@ void ResetOptions(bool startup)
+@@ -8528,10 +8528,22 @@ void ResetOptions(bool startup)
      Option.CPU_Speed = CPUFreqs[Option.Resolution];
  #ifdef USBKEYBOARD
  #ifdef HDMI
@@ -276,10 +276,10 @@ index 260980f..86b6fec 100644
      /* HDMIBTH/HDMIWEB factory default matches the full HDMI build:
         640x480 at 315 MHz (75 Hz). 1024x600 (252 MHz) and the other
 diff --git a/misc/SDCard.c b/misc/SDCard.c
-index 328359f..d6559fa 100644
+index 908cdd5..558d6fa 100644
 --- a/misc/SDCard.c
 +++ b/misc/SDCard.c
-@@ -1469,7 +1469,9 @@ static DRESULT USB_MSC_HOT_FUNC(msc_wait_chain_complete)(uint32_t timeout_ms)
+@@ -1472,7 +1472,9 @@ static DRESULT USB_MSC_HOT_FUNC(msc_wait_chain_complete)(uint32_t timeout_ms)
  			}
  		}
  
@@ -289,7 +289,7 @@ index 328359f..d6559fa 100644
  		tuh_task();
  		if (time_us_64() >= deadline)
  		{
-@@ -1548,7 +1550,9 @@ static bool USB_MSC_HOT_FUNC(msc_wait_ready)(uint32_t timeout_ms)
+@@ -1551,7 +1553,9 @@ static bool USB_MSC_HOT_FUNC(msc_wait_ready)(uint32_t timeout_ms)
  	uint64_t deadline = time_us_64() + (uint64_t)timeout_ms * 1000;
  	while (!tuh_msc_ready(msc_dev_addr))
  	{
@@ -299,7 +299,7 @@ index 328359f..d6559fa 100644
  		tuh_task();
  		if (time_us_64() >= deadline)
  			return false;
-@@ -1562,7 +1566,9 @@ static DRESULT msc_wait_complete(uint32_t timeout_ms)
+@@ -1565,7 +1569,9 @@ static DRESULT msc_wait_complete(uint32_t timeout_ms)
  	uint64_t deadline = time_us_64() + (uint64_t)timeout_ms * 1000;
  	while (!msc_transfer_complete)
  	{
@@ -309,7 +309,7 @@ index 328359f..d6559fa 100644
  		tuh_task();
  		if (time_us_64() >= deadline)
  			return RES_ERROR;
-@@ -2750,6 +2756,12 @@ void dobacklight(void)
+@@ -2753,6 +2759,12 @@ void dobacklight(void)
  void InitReservedIO(void)
  {
  

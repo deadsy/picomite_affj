@@ -1,0 +1,22 @@
+# The Adafruit Fruit Jam (RP2350B) running this repo's FRUITJAM build, on the carnot lab (target affj, tm6).
+# The console is uart1 (GP8/GP9) at 115200 through the lab's FT232R, reached through carnot's serial service:
+# tests/conformance/run.py gives mmct.py the port carnot:<alloc_id> and a pyserial stand-in (carnot_serial.py).
+# The board has 8 MB of PSRAM (GP47), DVI on HSTX (640x480 at 252 MHz), USB host on PIO-USB behind a hub, the
+# TLV320DAC3100 codec on I2S, and an SD card on GP34-39 (B:). A: is the flash drive.
+family = "picomite"
+build = "HDMIUSB"              # FRUITJAM is HDMIUSB with IS_FRUITJAM: its keyword surface is HDMIUSB's
+device = "PicoMiteHDMIUSB"     # MM.DEVICE$ of the FRUITJAM build
+chip_id = "39ABDDA9280"        # MM.INFO(ID) of the lab's board
+dir = "A:/ct"
+upload = "xmodem"
+baud = 115200
+
+# A lab board: anything on it may be overwritten. OPTION AUDIO I2S is a factory default (the codec on GP26/24).
+capabilities = ["AUDIO", "VARSFREE", "FLASHFREE"]
+
+# The pins a module may drive: the header pins with nothing on them (D6, D7, D10, A0-A5). Not GP0 (btn1/BOOTSEL),
+# GP1/2 (USB host), GP4/5 (buttons), GP8/9 (the console), GP11 (USB host power), GP12-19 (DVI), GP20/21 (I2C),
+# GP22-27 (codec, ESP32-C6, I2S), GP28-31 and GP46 (ESP32-C6 SPI), GP32 (NeoPixels), GP33-39 (SD), GP47 (PSRAM).
+pins = ["GP6", "GP7", "GP10", "GP40", "GP41", "GP42", "GP43", "GP44", "GP45"]
+
+# run.py adds: reset = the lab's power cycle of this allocation (no debug probe on the rig)

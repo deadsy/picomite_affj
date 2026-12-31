@@ -13,10 +13,10 @@ index ab6eb48..9b14e84 100644
  ::   (none)   -> build everything
 diff --git a/docs/FruitJam.md b/docs/FruitJam.md
 new file mode 100644
-index 0000000..b87b117
+index 0000000..5b2474f
 --- /dev/null
 +++ b/docs/FruitJam.md
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,68 @@
 +# PicoMite on the Adafruit Fruit Jam (COMPILE=FRUITJAM)
 +
 +The [Adafruit Fruit Jam](https://www.adafruit.com/product/6200) is an RP2350B board (16 MB flash, 8 MB PSRAM) with a
@@ -58,12 +58,18 @@ index 0000000..b87b117
 +
 +| Resource | Used by |
 +|---|---|
-+| PIO0, SM0-2 | the USB host (Pico-PIO-USB); PIO0 is not offered to PIO commands |
++| PIO0, SM0-2 | the USB host (Pico-PIO-USB: all 32 instructions); PIO0 is not offered to PIO commands |
 +| DMA channel 2 | the USB host (`PIO_USB_DMA`, `configuration.h`); 0 and 1 are the HDMI scanout's |
 +| hardware alarm 2 | the USB host's 1 ms SOF timer |
-+| PIO1 | the SD card (SDIO) |
-+| PIO2 | I2S audio (and user PIO programs) |
++| PIO1 | the SD card (SDIO: 27 instructions) |
++| PIO2 | I2S audio |
 +| GP1, GP2, GP11, GP22 | reserved: USB D+/D-, hub power, codec reset |
++
++With the factory options every PIO block is taken, so the PIO commands have none ("PIO 1 not available"). I2S
++(8 instructions) does not fit beside SDIO, nor beside the USB host. A program that needs a PIO can have PIO1 by
++running the SD card on SPI0 instead, `OPTION SDCARD GP39, GP34, GP35, GP36`, and then a power cycle: a card that has
++been used in 4-bit mode answers SPI only after its power has been off. On the lab's card SPI reads at about 0.6 MB/s
++and writes at 0.14 MB/s, against 4.4 MB/s and 0.28 MB/s for SDIO.
 +
 +Pico-PIO-USB works out its PIO clock dividers from clk_sys when the host starts; when RESOLUTION changes clk_sys at
 +run time, `USB_pio_host_retune` works them out again. USB has been checked at every HDMI resolution's speed (252,

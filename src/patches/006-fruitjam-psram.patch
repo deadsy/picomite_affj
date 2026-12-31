@@ -1,5 +1,5 @@
 diff --git a/docs/FruitJam.md b/docs/FruitJam.md
-index b87b117..5dc75cd 100644
+index 5b2474f..ebd936d 100644
 --- a/docs/FruitJam.md
 +++ b/docs/FruitJam.md
 @@ -26,6 +26,7 @@ What a new Fruit Jam starts with (`ResetOptions`, `misc/FileIO.c`); each can be
@@ -11,10 +11,10 @@ index b87b117..5dc75cd 100644
  ## Audio
  
 diff --git a/misc/FileIO.c b/misc/FileIO.c
-index a47f7d1..7a4e7d0 100644
+index 0e81e58..9c13c98 100644
 --- a/misc/FileIO.c
 +++ b/misc/FileIO.c
-@@ -8356,7 +8356,8 @@ void ResetOptions(bool startup)
+@@ -8541,7 +8541,8 @@ void ResetOptions(bool startup)
      /* The system I2C on the STEMMA QT connector's GP20/GP21, which the TLV320DAC3100 audio codec is on too, and the
         codec's I2S stream: OPTION SYSTEM I2C GP20, GP21 and OPTION AUDIO I2S GP26, GP24 (BCLK GP26, LRCLK GP27,
         data GP24; PWM slice 5 its sample timer). The SD card in 4-bit mode: OPTION SDCARD SDIO GP34, GP35, GP36 (D0-D3
@@ -24,7 +24,7 @@ index a47f7d1..7a4e7d0 100644
      Option.SYSTEM_I2C_SDA = PINMAP[20];
      Option.SYSTEM_I2C_SCL = PINMAP[21];
      Option.audio_i2s_bclk = PINMAP[26];
-@@ -8366,6 +8367,7 @@ void ResetOptions(bool startup)
+@@ -8551,6 +8552,7 @@ void ResetOptions(bool startup)
      Option.SD_MISO_PIN = PINMAP[36];
      Option.SD_CS = PINMAP[39];
      Option.SDIO = 1;

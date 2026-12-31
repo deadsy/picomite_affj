@@ -1,8 +1,8 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 46bf5b7..6864951 100644
+index 9948659..4da5aec 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -1331,6 +1331,7 @@ if(IS_FRUITJAM)
+@@ -1332,6 +1332,7 @@ if(IS_FRUITJAM)
  	endif()
  	target_link_libraries(PicoMite tinyusb_pico_pio_usb)
  	target_compile_definitions(PicoMite PRIVATE PICOMITEFRUITJAM)
@@ -11,10 +11,10 @@ index 46bf5b7..6864951 100644
  
  if(USES_PICO_MULTICORE)
 diff --git a/PicoMite.c b/PicoMite.c
-index 3bfaa3d..77f0b60 100644
+index abff4f4..a2e875f 100644
 --- a/PicoMite.c
 +++ b/PicoMite.c
-@@ -4890,6 +4890,12 @@ uint32_t testPSRAM(void)
+@@ -4906,6 +4906,12 @@ uint32_t testPSRAM(void)
          // own SM (see InitCYW43PIO and start_i2s)
          start_i2s(2, 1);
  #endif
@@ -40,7 +40,7 @@ index a4fc250..ad6d398 100644
  #ifdef rp2350
  /* OPTION SDCARD SDIO: the SD card in 4-bit SD mode on PIO1 (misc/SDIO.c, docs/SDIO_4bit_Design_Review.md), about
 diff --git a/io/Audio.c b/io/Audio.c
-index 882a309..cbef9c7 100644
+index 146f481..d25ee25 100644
 --- a/io/Audio.c
 +++ b/io/Audio.c
 @@ -40,6 +40,9 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
@@ -238,10 +238,10 @@ index 0000000..eb4315f
 +bool tlv320_present(void);
 +#endif
 diff --git a/misc/FileIO.c b/misc/FileIO.c
-index 86b6fec..a47f7d1 100644
+index 6dc2e7e..0e81e58 100644
 --- a/misc/FileIO.c
 +++ b/misc/FileIO.c
-@@ -8353,6 +8353,19 @@ void ResetOptions(bool startup)
+@@ -8538,6 +8538,19 @@ void ResetOptions(bool startup)
      Option.HDMId2 = 7;
      Option.Resolution = R640x480f252;
      Option.CPU_Speed = CPUFreqs[Option.Resolution];
@@ -261,7 +261,7 @@ index 86b6fec..a47f7d1 100644
  #else
      Option.HDMIclock = 2;
      Option.HDMId0 = 0;
-@@ -8467,6 +8480,9 @@ void ResetOptions(bool startup)
+@@ -8652,6 +8665,9 @@ void ResetOptions(bool startup)
      memset(Option.bt_tlv, 0xFF, sizeof(Option.bt_tlv));
  #endif
      Option.AUDIO_SLICE = 99;
@@ -272,10 +272,10 @@ index 86b6fec..a47f7d1 100644
      Option.DISPLAY_ORIENTATION = DISPLAY_LANDSCAPE;
      Option.DefaultFont = 0x01;
 diff --git a/misc/SDCard.c b/misc/SDCard.c
-index d6559fa..614bae9 100644
+index 558d6fa..d4e2251 100644
 --- a/misc/SDCard.c
 +++ b/misc/SDCard.c
-@@ -2761,6 +2761,8 @@ void InitReservedIO(void)
+@@ -2764,6 +2764,8 @@ void InitReservedIO(void)
  	ExtCfg(PINMAP[PIO_USB_DP_PIN], EXT_BOOT_RESERVED, 0);
  	ExtCfg(PINMAP[PIO_USB_DP_PIN + 1], EXT_BOOT_RESERVED, 0);
  	ExtCfg(PINMAP[PIO_USB_VBUSEN_PIN], EXT_BOOT_RESERVED, 0);

@@ -1,16 +1,16 @@
 diff --git a/docs/FruitJam.md b/docs/FruitJam.md
-index 5dc75cd..b30e1d6 100644
+index ebd936d..a68cf06 100644
 --- a/docs/FruitJam.md
 +++ b/docs/FruitJam.md
 @@ -43,6 +43,7 @@ full-scale sine is about 0.31 V rms at the headphone jack.
- | PIO0, SM0-2 | the USB host (Pico-PIO-USB); PIO0 is not offered to PIO commands |
+ | PIO0, SM0-2 | the USB host (Pico-PIO-USB: all 32 instructions); PIO0 is not offered to PIO commands |
  | DMA channel 2 | the USB host (`PIO_USB_DMA`, `configuration.h`); 0 and 1 are the HDMI scanout's |
  | hardware alarm 2 | the USB host's 1 ms SOF timer |
 +| a spin lock (claimed) | the USB host: its frames (core 0) and core 1's backup SOF never on the bus at once |
- | PIO1 | the SD card (SDIO) |
- | PIO2 | I2S audio (and user PIO programs) |
+ | PIO1 | the SD card (SDIO: 27 instructions) |
+ | PIO2 | I2S audio |
  | GP1, GP2, GP11, GP22 | reserved: USB D+/D-, hub power, codec reset |
-@@ -51,6 +52,15 @@ Pico-PIO-USB works out its PIO clock dividers from clk_sys when the host starts;
+@@ -57,6 +58,15 @@ Pico-PIO-USB works out its PIO clock dividers from clk_sys when the host starts;
  run time, `USB_pio_host_retune` works them out again. USB has been checked at every HDMI resolution's speed (252,
  283.2, 315, 360, 372, 375 and 378 MHz).
  

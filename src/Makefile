@@ -29,7 +29,7 @@ clean:
 #-------------------------------------------------------------------------------
 # PicoMite
 
-PICOMITE_VER = abe71fe
+PICOMITE_VER = 7fb51c9
 PICOMITE_URL = https://github.com/UKTailwind/PicoMite/tarball/$(PICOMITE_VER)
 PICOMITE_FILE = picomite-$(PICOMITE_VER).tar.gz
 PICOMITE_TGZ = $(DL_DIR)/$(PICOMITE_FILE)

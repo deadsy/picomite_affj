@@ -101,6 +101,12 @@ runs BASIC programs (e.g. upstream's `Testfiles/`):
   captures the output. `--put` writes support files to the board with a generated BASIC program.
 - **Echo:** AUTOSAVE with echo loses characters on a paste, which is why it uses `AUTOSAVE N`.
 
+`tests/conformance/run.py --alloc-id $ALLOC [--only a,b] [--tier core,cap,native,borrowed]` runs the MMBasic
+conformance suite (pinned `SUITE_REV`, about 8 min; report in `docs/conformance.md`, results in
+`build/conformance/results/`). It runs the suite's own `mmct.py` through a pyserial stand-in over carnot's serial
+service (`carnot_serial.py`); the station profile is `tests/conformance/affj.toml` and the known failures are in
+`tests/conformance/xfail.toml`. Run it unbuffered (`PYTHONUNBUFFERED=1`) when its output goes to a file you watch.
+
 Debugging techniques that worked on this rig (no SWD):
 - `PEEK` RAM structures, using addresses from `arm-none-eabi-nm build/PicoMite.elf`. `arm-none-eabi-gdb -batch -ex
   'ptype/o T'` gives struct offsets; enums are 1 byte.
