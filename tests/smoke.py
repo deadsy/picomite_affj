@@ -10,8 +10,11 @@ Checks that a running PicoMite FRUITJAM build has each of the spec's features wo
   mouse     a USB boot mouse on the hub moves and clicks (DEVICE(MOUSE ...))
   restart   CPU RESTART brings the USB devices back (3 times)
   flashwrite USB keeps working through writes to the flash (the A: drive), where core 0 has interrupts off
-  codec     the TLV320DAC3100 answers on the system I2C, set up (DAC setup register = &HD4)
-  audio     PLAY TONE 1000 comes out of the line out at 1 kHz, clean (audio input service)
+  codec     the TLV320DAC3100 answers on the system I2C, set up (DAC setup register = &HD4); it sees the rig's plug in
+            the headphone jack, and the speaker is off while it is in
+  audio     PLAY TONE 1000 comes out of the line out at 1 kHz, clean (audio input service), and PLAY TONE's
+            left and right come out on the left and right channels, every time (capture ch0 = tip = L, ch1 = R); a
+            silent left stays quiet while the right plays (the speaker driver, when on, put noise on it)
   sdcard    B: is readable (skipped, not failed, if no card is in the slot)
 
 Flash first (scripts/flash_uf2.py), or pass --uf2 to flash here. Needs an allocation (`lab_client.py request affj`)
@@ -200,9 +203,21 @@ def t_flashwrite(rig, c):
 
 
 def t_codec(rig, c):
-    m = rig.command('i2c write &h18,0,2,0,0:i2c write &h18,1,1,63:i2c read &h18,0,1,a%:? "dac=";hex$(a%);mm.i2c',
+    m = rig.command('i2c write &h18,0,2,0,0:i2c write &h18,1,1,63:i2c read &h18,0,1,cdac%:? "dac=";hex$(cdac%);mm.i2c',
                     r"\ndac=[0-9A-F]+[^\n]*\n")
     c.check("codec: TLV320DAC3100 set up (reg 63 = &HD4)", m is not None and "D4" in m and m.strip().endswith("0"),
+            (m or "").strip())
+    # Headphone detection: the rig's capture cable is in the jack, so the codec reports headphones (P0 R67 bits 6-5 =
+    # 01 or 11, R46 bit 4) and tlv320_poll has the class-D speaker powered down (P1 R32 bit 7)
+    time.sleep(0.5)
+    m = rig.command('i2c write &h18,0,2,0,0:i2c write &h18,1,1,67:i2c read &h18,0,1,chd%:i2c write &h18,1,1,46'
+                    ':i2c read &h18,0,1,chs%:? "hp=";hex$(chd%,2);" ";hex$(chs%,2)', r"\nhp=[^\n]*\n")
+    v = [int(x, 16) for x in m.split("=")[1].split()] if m else [0, 0]
+    c.check("codec: headphone detection sees the plug in the jack", (v[0] >> 5) & 1 and v[1] & 0x10,
+            (m or "").strip())
+    m = rig.command('i2c write &h18,0,2,0,1:i2c write &h18,1,1,32:i2c read &h18,0,1,cspk%:i2c write &h18,0,2,0,0'
+                    ':? "spk=";hex$(cspk%,2)', r"\nspk=[^\n]*\n")
+    c.check("codec: the speaker is off while headphones are in", m is not None and not int(m.split("=")[1], 16) & 0x80,
             (m or "").strip())
 
 
@@ -219,6 +234,29 @@ def t_audio(rig, c):
     c.check("audio: PLAY TONE 1000 is 1 kHz at the line out", abs(f0 - 1000) < 2, f"f0 {f0:.2f} Hz")
     c.check("audio: level", -20 < rms < -1, f"{rms} dBFS rms")
     c.check("audio: distortion", thd < 1.0, f"THD {thd:.2f} %")
+    # Left and right: a different tone on each side, several times over, since a word-per-channel I2S FIFO that ran
+    # dry swapped them at random on each PLAY (io/PicoMiteI2S.pio)
+    got = []
+    for _ in range(4):
+        t0 = rig.audio("mark").strip()
+        rig.serial("send", "play tone 1000,1500,1200")
+        time.sleep(1.5)
+        clip = json.loads(rig.audio("capture", "--from-wall", str(float(t0) + 0.3), "--duration", "0.8"))["clip"]
+        f = []
+        for ch in ("0", "1"):
+            r = json.loads(rig.audio("analyze", clip, "--analyze", "pitch", "--channel", ch)).get("results", {})
+            f.append(r.get("pitch", {}).get("f0_hz") or 0)
+        got.append(f)
+    c.check("audio: PLAY TONE 1000,1500 has 1 kHz on the left, 1.5 kHz on the right (x4)",
+            all(abs(l - 1000) < 2 and abs(r - 1500) < 2 for l, r in got),
+            " ".join(f"L{l:.0f}/R{r:.0f}" for l, r in got))
+    t0 = rig.audio("mark").strip()
+    rig.serial("send", "play tone 0,1500,1200")
+    time.sleep(1.5)
+    clip = json.loads(rig.audio("capture", "--from-wall", str(float(t0) + 0.3), "--duration", "0.8"))["clip"]
+    rms = json.loads(rig.audio("analyze", clip, "--analyze", "levels", "--channel", "0")).get("results", {}) \
+        .get("levels", {}).get("rms_dbfs", 0)
+    c.check("audio: a silent left is quiet while the right plays", rms < -60, f"left {rms} dBFS rms")
 
 
 def t_sdcard(rig, c):

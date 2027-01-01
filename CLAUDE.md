@@ -68,6 +68,18 @@ Toolchain, Pico SDK 2.3.1, picotool and pioasm come from `~/personal/picox/ext` 
   - **Fix:** core 1 sends a backup SOF from the HDMI line IRQ and its wait loops (`USB_pio_keepalive_poll` →
     `pio_usb_host_sof_backup`, added by `tinyusb-patches/pio_usb.patch`, with a spinlock against core 0's frames and
     a 0.9 ms minimum frame spacing).
+- 008: I2S left/right (upstream bug, every `OPTION AUDIO I2S` build, not only FRUITJAM). The PIO took one FIFO word
+  per channel, so a FIFO that ran dry (PLAY turns the feed off while it sets up) could put a left word in a right slot,
+  and the channels stayed swapped: about half of all PLAYs came out mirrored. Now one word is one frame (L in bits
+  31..16, R in 15..0, `I2S_FRAME` in `SDCard.c`), and an underrun repeats the last frame. The program is 12
+  instructions, which leaves room for the QVGA program's 16 in VGA builds.
+- 009: the speaker is powered down while headphones are in the jack.
+  - **Detection:** the codec's MICDET contact; the jack's switch pins are not wired to detect anything. Its debounce
+    runs on the codec's delay timer, which resets to the MCLK pin (P3 R16 = 0x81). Nothing drives MCLK, so it never
+    reported until the timer was moved to the internal oscillator (0x01).
+  - **Poll:** `tlv320_poll` runs from `routinechecks` every 250 ms, in the main thread, so it can't collide with
+    BASIC's own I2C. It restores the codec's page register, and switches the class-D amp (P1 R32 0x06 / 0x86).
+    Powered up, the amp put about -44 dBFS of noise on the headphones' silent left channel.
 
 ## AFFJ hardware facts
 

@@ -1,0 +1,114 @@
+diff --git a/io/PicoMiteI2S.pio b/io/PicoMiteI2S.pio
+index c49f440..ac57f85 100644
+--- a/io/PicoMiteI2S.pio
++++ b/io/PicoMiteI2S.pio
+@@ -1,23 +1,37 @@
+-
+ ; ============================================================================
+-;                           QVGA PIO (16 instructions)
++;                          I2S output (12 instructions)
+ ; ============================================================================
+-; Control word (right shifted):
+-;  - bit 0..26 (27 bits) loop counter N
+-;  - bit 27..31 (5 bits) jump address
++; Side-set: bit 0 BCLK, bit 1 LRCLK (the pin after BCLK). Two instructions per
++; BCLK, 32 BCLKs per slot (BCLK = 64 x the sample rate), MSB first one BCLK
++; after the LRCLK edge (Philips I2S).
++;
++; One FIFO word is one stereo frame: left sample in bits 31..16, right sample
++; in bits 15..0 (misc/SDCard.c on_pwm_wrap). With a word per frame the left
++; and right samples can't swap over: with a word per channel, a FIFO that ran
++; dry (PLAY stops feeding it while it sets up, or an interrupt is held off)
++; put the next left word into a right slot, and the channels stayed swapped.
++; X keeps the frame: the right slot is sent from it, and a pull from an empty
++; FIFO gives X again, so an underrun repeats the last frame.
++;
++; The left slot sends bits 31..1 of the frame, so the right sample sits below
++; the left's 16 bits (at most 1 LSB of the 16-bit sample); the right slot sends
++; the right sample followed by zeros.
+ 
+-.program i2s 
+-.side_set	2	; HSYNC and VSYNC output (2 bits)
++.program i2s
++.side_set	2
+ .wrap_target
+-Set x,30 side 0
+-Pull noblock side 1
+-loop1:
+-Out pins,1 side 0
+-Jmp x--,loop1 side 1
+-Set x,30 side 2
+-Pull noblock side 3
+-loop2:
+-Out pins,1 side 2
+-Jmp x--,loop2 side 3
+-.wrap						; wrap jump to .wrap_target
+-
++	pull noblock		side 0	; left slot: the next frame, or X again
++	mov x, osr		side 1
++	out pins, 1		side 0
++	set y, 29		side 1
++lbits:
++	out pins, 1		side 0
++	jmp y--, lbits		side 1
++	mov osr, x		side 2	; right slot: the right sample from the frame
++	out null, 16		side 3
++	out pins, 1		side 2
++	set y, 29		side 3
++rbits:
++	out pins, 1		side 2
++	jmp y--, rbits		side 3
++.wrap
+diff --git a/misc/SDCard.c b/misc/SDCard.c
+index d4e2251..b2e27b2 100644
+--- a/misc/SDCard.c
++++ b/misc/SDCard.c
+@@ -351,6 +351,8 @@ int __not_in_flash_func(getsound)(int i, int mode)
+ #define sendcount 64
+ #define sendstream 32
+ extern PIO pioi2s;
++// One FIFO word per stereo frame: left in bits 31..16, right in 15..0 (io/PicoMiteI2S.pio)
++#define I2S_FRAME(l, r) (((uint32_t)(l) & 0xFFFF0000u) | ((uint32_t)(r) >> 16))
+ extern uint8_t i2ssm;
+ // Advance the swing buffer and return the next sample pair as int16_t values.
+ // Returns: 0 = new sample in *pleft/*pright, 1 = end of stream, -1 = no new sample (use previous)
+@@ -443,8 +445,7 @@ void MIPS16 __not_in_flash_func(on_pwm_wrap)(void)
+ 			{
+ 				if (--repeatcount)
+ 				{
+-					pio_sm_put(pioi2s, i2ssm, left);
+-					pio_sm_put(pioi2s, i2ssm, right);
++					pio_sm_put(pioi2s, i2ssm, I2S_FRAME(left, right));
+ 				}
+ 				else
+ 				{
+@@ -464,8 +465,7 @@ void MIPS16 __not_in_flash_func(on_pwm_wrap)(void)
+ 						left = (left >> 6) * g;
+ 						right = (right >> 6) * g;
+ 					}
+-					pio_sm_put(pioi2s, i2ssm, (uint32_t)(left));
+-					pio_sm_put(pioi2s, i2ssm, (uint32_t)(right));
++					pio_sm_put(pioi2s, i2ssm, I2S_FRAME(left, right));
+ 				}
+ 			}
+ 			return;
+@@ -474,8 +474,7 @@ void MIPS16 __not_in_flash_func(on_pwm_wrap)(void)
+ 		{
+ 			while ((pioi2s->flevel & (0xf << (i2ssm * 8))) < (0x6 << (i2ssm * 8)))
+ 			{
+-				pio_sm_put(pioi2s, i2ssm, left);
+-				pio_sm_put(pioi2s, i2ssm, right);
++				pio_sm_put(pioi2s, i2ssm, I2S_FRAME(left, right));
+ 			}
+ 			return;
+ 		}
+@@ -483,8 +482,7 @@ void MIPS16 __not_in_flash_func(on_pwm_wrap)(void)
+ 		{
+ 			while ((pioi2s->flevel & (0xf << (i2ssm * 8))) < (0x6 << (i2ssm * 8)))
+ 			{
+-				pio_sm_put(pioi2s, i2ssm, left);
+-				pio_sm_put(pioi2s, i2ssm, right);
++				pio_sm_put(pioi2s, i2ssm, I2S_FRAME(left, right));
+ 			}
+ 			return;
+ 		}
